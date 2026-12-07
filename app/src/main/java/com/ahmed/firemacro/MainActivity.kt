@@ -17,7 +17,8 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     private lateinit var intervalField: EditText
-    private lateinit var switchField: EditText
+    private lateinit var timeAField: EditText
+    private lateinit var settleField: EditText
     private lateinit var statusView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,7 +35,7 @@ class MainActivity : Activity() {
         })
 
         box.addView(TextView(this).apply {
-            text = "بيدوس مكان انت بتحدده، ويفضل يدوس عليه لوحده بالسرعة اللي انت تختارها. وكل شوية يدوس على السلاحين عشان يلغي الريلود. محتاج صلاحية Accessibility عشان يقدر يبعت اللمسات."
+            text = "بيدوس مكان انت بتحدده، ويفضل يدوس عليه لوحده بالسرعة اللي انت تختارها، وكل شوية يبدل السلاح عشان يلغي الريلود. محتاج صلاحية Accessibility عشان يقدر يبعت اللمسات."
             textSize = 14f
             setPadding(0, dp(10), 0, dp(10))
         })
@@ -55,11 +56,17 @@ class MainActivity : Activity() {
         }
         box.addView(intervalField)
 
-        box.addView(label("كل قد ايه يدوس على السلاحين (ثواني)"))
-        switchField = EditText(this).apply {
+        box.addView(label("وقت السلاح A قبل ما يبدل (ثواني)"))
+        timeAField = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
         }
-        box.addView(switchField)
+        box.addView(timeAField)
+
+        box.addView(label("مهلة التبديل: كام مللي ثانية بين تبديل السلاح والدوسة (الافتراضي 250)"))
+        settleField = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        box.addView(settleField)
 
         box.addView(button("حفظ الإعدادات") { saveSettings() })
 
@@ -69,33 +76,32 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(6))
         })
 
-        box.addView(label("السلاحين"))
-        box.addView(button("حدد السلاح الأول") { capture(Cfg.SLOT1) })
-        box.addView(button("حدد السلاح التاني") { capture(Cfg.SLOT2) })
-        box.addView(button("امسح كل النقاط") {
+        box.addView(label("أماكن السلاحين"))
+        box.addView(button("حدد السلاح A (الرصاص)") { capture(Cfg.SLOT_A) })
+        box.addView(button("حدد السلاح B (الشوزن)") { capture(Cfg.SLOT_B) })
+        box.addView(button("امسح كل الأماكن") {
             Cfg.clearPoints(this)
             Toast.makeText(this, "اتمسحت", Toast.LENGTH_SHORT).show()
             updateStatus()
         })
-        box.addView(button("إظهار اللوحة العايمة") {
+        box.addView(button("إظهار الشريط العايم") {
             val s = MacroService.instance
             if (s == null) toastService() else s.showPanel()
         })
 
         box.addView(TextView(this).apply {
             text = "طريقة الاستخدام:\n" +
-                "1. افتح اللعبة، واللوحة الصغيرة هتفضل فوق.\n" +
-                "2. دوس 🎯 وبعدها دوس في المكان اللي عايز الضرب يروح له. الدوسة دي بتوصل للعبة برضه.\n" +
-                "3. دوس START مرة واحدة، والضرب يفضل شغال لوحده في المكان ده.\n" +
-                "4. عايز تغير المكان؟ دوس 🎯 تاني ودوس في المكان الجديد، والضرب يتحول له.\n" +
-                "5. 🔫 بتحدد مكان السلاحين، والتطبيق يدوس عليهم كل المدة اللي انت ظبطتها.\n" +
-                "6. STOP يوقف كل حاجة."
+                "1. افتح اللعبة، هتلاقي شريط صغير فوق فيه نقطة وحالة وعلامة ▶ و ◎ و A/B.\n" +
+                "2. دوس ◎ وبعدها دوس في المكان اللي عايز الضرب يروح له. الدوسة دي بتوصل للعبة برضه.\n" +
+                "3. دوس A/B وحدد مكان السلاحين.\n" +
+                "4. دوس ▶ والضرب يشتغل لوحده. تدوس ■ يوقف.\n" +
+                "5. الشريط نفسه بيتسحب من أي مكان فيه، فحركه بعيد عن الأزرار."
             textSize = 13f
             setPadding(0, dp(18), 0, dp(10))
         })
 
         box.addView(TextView(this).apply {
-            text = "التطبيق مش بيقرا الشاشة ولا بيعرف اللعبة، ومش بيبعت أي حاجة على النت، ومفيش فيه حسابات ولا إعلانات."
+            text = "الدوس بيتبعت على دفعات قصيرة، مش دوسة ورا دوسة، عشان تقدر تحرك الكاميرا بين الدفعات. التطبيق مش بيقرا الشاشة ولا بيبعت أي حاجة على النت."
             textSize = 12f
             setPadding(0, dp(6), 0, dp(10))
         })
@@ -106,7 +112,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         intervalField.setText(Cfg.intervalMs(this).toString())
-        switchField.setText((Cfg.switchEveryMs(this) / 1000).toString())
+        timeAField.setText((Cfg.timeAMs(this) / 1000).toString())
+        settleField.setText(Cfg.settleMs(this).toString())
         updateStatus()
     }
 
@@ -144,18 +151,24 @@ class MainActivity : Activity() {
 
     private fun saveSettings() {
         val iv = intervalField.text.toString().toIntOrNull()
-        val sv = switchField.text.toString().toIntOrNull()
+        val ta = timeAField.text.toString().toIntOrNull()
+        val st = settleField.text.toString().toIntOrNull()
         if (iv == null || iv < 16) {
             Toast.makeText(this, "أقل سرعة 16 مللي ثانية", Toast.LENGTH_SHORT).show()
             return
         }
-        if (sv == null || sv < 1) {
-            Toast.makeText(this, "وقت السلاحين لازم ثانية أو أكتر", Toast.LENGTH_SHORT).show()
+        if (ta == null || ta < 1) {
+            Toast.makeText(this, "وقت السلاح A لازم ثانية أو أكتر", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (st == null || st < 80) {
+            Toast.makeText(this, "مهلة التبديل أقل حاجة 80 مللي ثانية", Toast.LENGTH_SHORT).show()
             return
         }
         Cfg.prefs(this).edit()
             .putInt("interval_ms", iv)
-            .putInt("switch_ms", sv * 1000)
+            .putInt("time_a_ms", ta * 1000)
+            .putInt("settle_ms", st)
             .apply()
         Toast.makeText(this, "اتحفظ", Toast.LENGTH_SHORT).show()
         updateStatus()
@@ -166,10 +179,10 @@ class MainActivity : Activity() {
         val head = if (on) "الخدمة شغالة ✓" else "الخدمة مقفولة ✗ (فعّل Accessibility)"
         statusView.text = head +
             "\nمكان الضرب: " + describe(Cfg.FIRE) +
-            "\nالسلاح 1: " + describe(Cfg.SLOT1) +
-            "   السلاح 2: " + describe(Cfg.SLOT2) +
-            "\nسرعة: " + Cfg.intervalMs(this) + " مللي ثانية   السلاحين كل: " +
-            (Cfg.switchEveryMs(this) / 1000) + " ثانية"
+            "\nالسلاح A: " + describe(Cfg.SLOT_A) +
+            "   السلاح B: " + describe(Cfg.SLOT_B) +
+            "\nسرعة: " + Cfg.intervalMs(this) + " مللي ثانية   وقت A: " +
+            (Cfg.timeAMs(this) / 1000) + " ثانية   مهلة التبديل: " + Cfg.settleMs(this)
     }
 
     private fun describe(key: String): String {
