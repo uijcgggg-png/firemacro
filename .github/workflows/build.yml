@@ -43,9 +43,9 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: FireMacro v1.0.0
+          tag_name: v1.0.1
+          name: FireMacro v1.0.1
           body: |
-            FireMacro - أداة نقر تلقائي على نقاط ثابتة في الشاشة.
+            FireMacro - أداة نقر تلقائي على مكان تحدده، مع تبديل سلاح تلقائي.
             محتاجة صلاحية Accessibility عشان تبعت اللمسات.
           files: FireMacro.apk
