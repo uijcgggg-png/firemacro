@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FireMacro</string>
+    <string name="accessibility_description">FireMacro بينقر لوحده على نقاط بتحطها انت على الشاشة، بسرعة بتحددها انت. الصلاحية دي محتاجة عشان التطبيق يقدر يبعت اللمسات.</string>
+</resources>
