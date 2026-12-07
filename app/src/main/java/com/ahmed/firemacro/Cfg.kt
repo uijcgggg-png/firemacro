@@ -11,14 +11,19 @@ object Cfg {
 
     private const val NAME = "firemacro"
     const val FIRE = "fire"
-    const val SLOT1 = "slot1"
-    const val SLOT2 = "slot2"
+    const val SLOT_A = "slot_a"
+    const val SLOT_B = "slot_b"
 
     fun prefs(c: Context): SharedPreferences = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
-    fun intervalMs(c: Context): Int = prefs(c).getInt("interval_ms", 100).coerceAtLeast(16)
+    /** Time between two taps at the fire spot. */
+    fun intervalMs(c: Context): Int = prefs(c).getInt("interval_ms", 100).coerceIn(16, 2000)
 
-    fun switchEveryMs(c: Context): Int = prefs(c).getInt("switch_ms", 1500).coerceAtLeast(500)
+    /** How long the rifle (slot A) keeps firing before the shotgun (slot B) comes out. */
+    fun timeAMs(c: Context): Int = prefs(c).getInt("time_a_ms", 2500).coerceIn(500, 60000)
+
+    /** Pause between the slot taps and the single shot, so the game can register the swap. */
+    fun settleMs(c: Context): Int = prefs(c).getInt("settle_ms", 250).coerceIn(80, 1500)
 
     fun point(c: Context, key: String): IntArray? {
         val p = prefs(c)
@@ -34,8 +39,8 @@ object Cfg {
     fun clearPoints(c: Context) {
         prefs(c).edit()
             .remove(FIRE + "_x").remove(FIRE + "_y")
-            .remove(SLOT1 + "_x").remove(SLOT1 + "_y")
-            .remove(SLOT2 + "_x").remove(SLOT2 + "_y")
+            .remove(SLOT_A + "_x").remove(SLOT_A + "_y")
+            .remove(SLOT_B + "_x").remove(SLOT_B + "_y")
             .apply()
     }
 }
