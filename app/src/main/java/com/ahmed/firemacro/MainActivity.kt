@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.view.KeyEvent
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -16,10 +17,10 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
 
-    private lateinit var intervalField: EditText
-    private lateinit var timeAField: EditText
-    private lateinit var settleField: EditText
+    private lateinit var delayField: EditText
     private lateinit var statusView: TextView
+    private lateinit var keyButton: Button
+    private var waitingForKey = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,12 +31,12 @@ class MainActivity : Activity() {
         }
 
         box.addView(TextView(this).apply {
-            text = "FireMacro"
+            text = "FireMacro 1.1"
             textSize = 22f
         })
 
         box.addView(TextView(this).apply {
-            text = "بيدوس مكان انت بتحدده، ويفضل يدوس عليه لوحده بالسرعة اللي انت تختارها، وكل شوية يبدل السلاح عشان يلغي الريلود. محتاج صلاحية Accessibility عشان يقدر يبعت اللمسات."
+            text = "دوسة واحدة: يختار السلاح الأول، يضرب طلقة واحدة، ويبدّل للسلاح التاني على طول. مفيش رشاش مستمر. محتاج صلاحية Accessibility عشان يبعت الدوسات."
             textSize = 14f
             setPadding(0, dp(10), 0, dp(10))
         })
@@ -50,35 +51,22 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
 
-        box.addView(label("سرعة الدوس: كام مللي ثانية بين كل دوسة (الافتراضي 100)"))
-        intervalField = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-        }
-        box.addView(intervalField)
+        box.addView(label("زرار التشغيل من الكيبورد (دوس عليه وبعدين دوس الزرار اللي عايزه)"))
+        keyButton = button("") { askForKey() }
+        box.addView(keyButton)
 
-        box.addView(label("وقت السلاح A قبل ما يبدل (ثواني)"))
-        timeAField = EditText(this).apply {
+        box.addView(label("مهلة التبديل: كام مللي ثانية بين دوسة السلاح والضربة (الافتراضي 220)"))
+        delayField = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
         }
-        box.addView(timeAField)
-
-        box.addView(label("مهلة التبديل: كام مللي ثانية بين تبديل السلاح والدوسة (الافتراضي 250)"))
-        settleField = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-        }
-        box.addView(settleField)
+        box.addView(delayField)
 
         box.addView(button("حفظ الإعدادات") { saveSettings() })
 
-        box.addView(TextView(this).apply {
-            text = "أسرع من cooldown السلاح مش بيزود حاجة. أرقام تقريبية: M9 حوالي 120 مللي ثانية، AK-47 حوالي 100، M4A1 حوالي 88، Remington 870 حوالي 800. يعني 100 مللي ثانية مناسب لمعظم الأسلحة، وتحت 16 مللي ثانية مفيش فايدة أصلاً."
-            textSize = 12f
-            setPadding(0, dp(6), 0, dp(6))
-        })
-
-        box.addView(label("أماكن السلاحين"))
-        box.addView(button("حدد السلاح A (الرصاص)") { capture(Cfg.SLOT_A) })
-        box.addView(button("حدد السلاح B (الشوزن)") { capture(Cfg.SLOT_B) })
+        box.addView(label("أماكن السلاحين والضربة على الشاشة"))
+        box.addView(button("حدد السلاح الأول (1)") { capture(Cfg.SLOT_A) })
+        box.addView(button("حدد السلاح التاني (2)") { capture(Cfg.SLOT_B) })
+        box.addView(button("حدد مكان الضربة ◎") { capture(Cfg.FIRE) })
         box.addView(button("امسح كل الأماكن") {
             Cfg.clearPoints(this)
             Toast.makeText(this, "اتمسحت", Toast.LENGTH_SHORT).show()
@@ -90,18 +78,23 @@ class MainActivity : Activity() {
         })
 
         box.addView(TextView(this).apply {
-            text = "طريقة الاستخدام:\n" +
-                "1. افتح اللعبة، هتلاقي شريط صغير فوق فيه نقطة وحالة وعلامة ▶ و ◎ و A/B.\n" +
-                "2. دوس ◎ وبعدها دوس في المكان اللي عايز الضرب يروح له. الدوسة دي بتوصل للعبة برضه.\n" +
-                "3. دوس A/B وحدد مكان السلاحين.\n" +
-                "4. دوس ▶ والضرب يشتغل لوحده. تدوس ■ يوقف.\n" +
-                "5. الشريط نفسه بيتسحب من أي مكان فيه، فحركه بعيد عن الأزرار."
-            textSize = 13f
-            setPadding(0, dp(18), 0, dp(10))
+            text = "ليه فيه أماكن ومش أزرار كيبورد؟ أندرويد مش بيسمح لتطبيق يبعت ضغطات كيبورد لتطبيق تاني من غير روت، فالتبديل بيحصل بدوسة على مكان السلاح على الشاشة. زرار الكيبورد اللي فوق هو اللي بيشغّل الدورة، وبيوصل للعبة عادي."
+            textSize = 12f
+            setPadding(0, dp(10), 0, dp(10))
         })
 
         box.addView(TextView(this).apply {
-            text = "الدوس بيتبعت على دفعات قصيرة، مش دوسة ورا دوسة، عشان تقدر تحرك الكاميرا بين الدفعات. التطبيق مش بيقرا الشاشة ولا بيبعت أي حاجة على النت."
+            text = "طريقة الاستخدام:\n" +
+                "1. افتح اللعبة، وحدد أماكن السلاحين والضربة من الشريط العايم (◎ و 1/2).\n" +
+                "2. دوس ▶ في الشريط أو زرار الكيبورد: يختار السلاح الأول، يضرب طلقة، يبدّل للتاني.\n" +
+                "3. عايز وقت أطول أو أقل بين الدوسات؟ غيّر مهلة التبديل من فوق.\n" +
+                "4. الشريط بيتسحب من أي مكان فيه، فحركه بعيد عن أزرار اللعبة."
+            textSize = 13f
+            setPadding(0, dp(10), 0, dp(10))
+        })
+
+        box.addView(TextView(this).apply {
+            text = "التطبيق مش بيقرا الشاشة ولا بيبعت أي حاجة على النت."
             textSize = 12f
             setPadding(0, dp(6), 0, dp(10))
         })
@@ -111,10 +104,34 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        intervalField.setText(Cfg.intervalMs(this).toString())
-        timeAField.setText((Cfg.timeAMs(this) / 1000).toString())
-        settleField.setText(Cfg.settleMs(this).toString())
+        delayField.setText(Cfg.swapDelayMs(this).toString())
+        updateKeyButton()
         updateStatus()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (waitingForKey) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                waitingForKey = false
+                updateKeyButton()
+                return true
+            }
+            Cfg.setTriggerKey(this, keyCode)
+            waitingForKey = false
+            updateKeyButton()
+            Toast.makeText(this, "الزرار اتغير", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun askForKey() {
+        waitingForKey = true
+        keyButton.text = "دوس على الزرار اللي عايزه دلوقتي… (زر الرجوع يلغي)"
+    }
+
+    private fun updateKeyButton() {
+        keyButton.text = "زرار التشغيل الحالي: " + Cfg.keyLabel(Cfg.triggerKey(this))
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -150,26 +167,12 @@ class MainActivity : Activity() {
     }
 
     private fun saveSettings() {
-        val iv = intervalField.text.toString().toIntOrNull()
-        val ta = timeAField.text.toString().toIntOrNull()
-        val st = settleField.text.toString().toIntOrNull()
-        if (iv == null || iv < 16) {
-            Toast.makeText(this, "أقل سرعة 16 مللي ثانية", Toast.LENGTH_SHORT).show()
+        val st = delayField.text.toString().toIntOrNull()
+        if (st == null || st < 60) {
+            Toast.makeText(this, "مهلة التبديل أقل حاجة 60 مللي ثانية", Toast.LENGTH_SHORT).show()
             return
         }
-        if (ta == null || ta < 1) {
-            Toast.makeText(this, "وقت السلاح A لازم ثانية أو أكتر", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (st == null || st < 80) {
-            Toast.makeText(this, "مهلة التبديل أقل حاجة 80 مللي ثانية", Toast.LENGTH_SHORT).show()
-            return
-        }
-        Cfg.prefs(this).edit()
-            .putInt("interval_ms", iv)
-            .putInt("time_a_ms", ta * 1000)
-            .putInt("settle_ms", st)
-            .apply()
+        Cfg.prefs(this).edit().putInt("swap_delay_ms", st).apply()
         Toast.makeText(this, "اتحفظ", Toast.LENGTH_SHORT).show()
         updateStatus()
     }
@@ -178,11 +181,11 @@ class MainActivity : Activity() {
         val on = MacroService.instance != null
         val head = if (on) "الخدمة شغالة ✓" else "الخدمة مقفولة ✗ (فعّل Accessibility)"
         statusView.text = head +
-            "\nمكان الضرب: " + describe(Cfg.FIRE) +
-            "\nالسلاح A: " + describe(Cfg.SLOT_A) +
-            "   السلاح B: " + describe(Cfg.SLOT_B) +
-            "\nسرعة: " + Cfg.intervalMs(this) + " مللي ثانية   وقت A: " +
-            (Cfg.timeAMs(this) / 1000) + " ثانية   مهلة التبديل: " + Cfg.settleMs(this)
+            "\nالسلاح الأول: " + describe(Cfg.SLOT_A) +
+            "   السلاح التاني: " + describe(Cfg.SLOT_B) +
+            "\nمكان الضربة: " + describe(Cfg.FIRE) +
+            "\nمهلة التبديل: " + Cfg.swapDelayMs(this) + " مللي ثانية   زرار التشغيل: " +
+            Cfg.keyLabel(Cfg.triggerKey(this))
     }
 
     private fun describe(key: String): String {

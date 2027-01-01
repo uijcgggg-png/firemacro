@@ -1,6 +1,7 @@
 package com.ahmed.firemacro
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Color
@@ -9,8 +10,8 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -21,14 +22,14 @@ import android.widget.TextView
 import kotlin.math.abs
 
 /**
- * Accessibility service: a small floating pill, a spot picker, and an engine
- * that keeps injecting taps at the chosen spot.
+ * Accessibility service: a small floating pill, a spot picker, and a one-shot
+ * combo. The combo taps weapon 1, fires one shot, then taps weapon 2, so the
+ * reload never happens. No repeating fire.
  *
- * Taps are sent in short batches (one gesture with several strokes) instead of
- * one gesture per tap, because dispatching a gesture cancels any touch that is
- * already in progress. Batches leave the screen free for the user's own drags
- * between them, and a cancelled batch waits before the next one so a drag can
- * finish.
+ * The trigger is either the pill's play button or the hardware keyboard key set
+ * in the app (default E). Android does not let an app send key presses to
+ * another app without root, so the weapons are switched by tapping the two
+ * weapon slots on the screen instead of sending the "1"/"2" keys.
  */
 class MacroService : AccessibilityService() {
 
@@ -36,14 +37,12 @@ class MacroService : AccessibilityService() {
         @Volatile
         var instance: MacroService? = null
             private set
-        private const val TAPS_PER_BATCH = 12
         private const val DRAG_SLOP = 10
-        private const val CANCEL_BACKOFF_MS = 1500L
+        private const val TAP_MS = 24L
     }
 
     private lateinit var wm: WindowManager
     private val ui = Handler(Looper.getMainLooper())
-    private val engine = Handler(Looper.getMainLooper())
 
     private var panel: LinearLayout? = null
     private var panelParams: WindowManager.LayoutParams? = null
@@ -54,9 +53,6 @@ class MacroService : AccessibilityService() {
     private val markers = HashMap<String, View>()
     private var captureLayer: FrameLayout? = null
 
-    private var running = false
-    private var nextSwapAt = 0L
-
     private var downRawX = 0f
     private var downRawY = 0f
     private var panelStartX = 0
@@ -66,6 +62,11 @@ class MacroService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        val info = serviceInfo
+        if (info != null) {
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            serviceInfo = info
+        }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         showPanel()
         refreshMarkers()
@@ -74,6 +75,19 @@ class MacroService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
     override fun onInterrupt() {}
+
+    /**
+     * Hardware keyboard: the trigger key runs the combo. Returning false lets
+     * the key reach the game as usual.
+     */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            event.keyCode == Cfg.triggerKey(this)
+        ) {
+            runCombo()
+        }
+        return false
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
         shutdown()
@@ -86,7 +100,6 @@ class MacroService : AccessibilityService() {
     }
 
     private fun shutdown() {
-        stopLoop()
         removeCaptureLayer()
         removeMarkers()
         removePanel()
@@ -154,7 +167,7 @@ class MacroService : AccessibilityService() {
         pill.addView(target)
         targetGlyph = target
         pill.addView(divider())
-        val weapon = glyph("A/B", 11f, 34)
+        val weapon = glyph("1/2", 11f, 34)
         pill.addView(weapon)
         weaponGlyph = weapon
 
@@ -202,7 +215,7 @@ class MacroService : AccessibilityService() {
                         val toggleEnd = toggle.right.toFloat()
                         val targetEnd = targetGlyph?.right?.toFloat() ?: toggleEnd
                         when {
-                            x < toggleEnd -> toggleRun()
+                            x < toggleEnd -> runCombo()
                             x < targetEnd -> armCapture(Cfg.FIRE)
                             else -> armCapture(nextSlotToSet())
                         }
@@ -272,8 +285,13 @@ class MacroService : AccessibilityService() {
         }, 2200L)
     }
 
-    private fun toggleRun() {
-        if (running) stopLoop() else startLoop()
+    private fun updatePill() {
+        toggleLabel?.text = "▶"
+        val dot = stateDot ?: return
+        dot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFF6B7280.toInt())
+        }
     }
 
     // ---------- picking a spot ----------
@@ -287,9 +305,9 @@ class MacroService : AccessibilityService() {
 
         val tip = TextView(this).apply {
             text = when (kind) {
-                Cfg.FIRE -> "دوس في المكان اللي عايز الضرب يروح له"
-                Cfg.SLOT_A -> "دوس على السلاح الأول (A)"
-                else -> "دوس على السلاح التاني (B)"
+                Cfg.FIRE -> "دوس في المكان اللي عايز الضربة تروح له"
+                Cfg.SLOT_A -> "دوس على السلاح الأول (1)"
+                else -> "دوس على السلاح التاني (2)"
             }
             setTextColor(Color.WHITE)
             textSize = 17f
@@ -314,7 +332,6 @@ class MacroService : AccessibilityService() {
                 removeCaptureLayer()
                 refreshMarkers()
                 flash(if (kind == Cfg.FIRE) "الضرب اتحول للمكان ده" else "اتحفظت")
-                if (kind == Cfg.FIRE) tapOnce(x, y)
             }
             true
         }
@@ -401,38 +418,7 @@ class MacroService : AccessibilityService() {
         markers.clear()
     }
 
-    // ---------- engine ----------
-
-    fun isRunning(): Boolean = running
-
-    fun startLoop() {
-        if (running) return
-        if (Cfg.point(this, Cfg.FIRE) == null) {
-            flash("دوس ◎ وحدد مكان الأول")
-            return
-        }
-        running = true
-        nextSwapAt = SystemClock.uptimeMillis() + Cfg.timeAMs(this)
-        updatePill()
-        engine.removeCallbacksAndMessages(null)
-        engine.post { runBatch() }
-    }
-
-    fun stopLoop() {
-        running = false
-        engine.removeCallbacksAndMessages(null)
-        removeCaptureLayer()
-        updatePill()
-    }
-
-    private fun updatePill() {
-        toggleLabel?.text = if (running) "■" else "▶"
-        val dot = stateDot ?: return
-        dot.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(if (running) 0xFFE53935.toInt() else 0xFF6B7280.toInt())
-        }
-    }
+    // ---------- the combo ----------
 
     private fun tapStroke(x: Int, y: Int, startMs: Long, durMs: Long): GestureDescription.StrokeDescription {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
@@ -448,59 +434,35 @@ class MacroService : AccessibilityService() {
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 onDone(false)
             }
-        }, engine)
+        }, ui)
         if (!ok) onDone(false)
     }
 
-    private fun tapOnce(x: Int, y: Int) {
-        val g = GestureDescription.Builder().addStroke(tapStroke(x, y, 0L, 20L)).build()
-        send(g) { }
-    }
-
-    private fun runBatch() {
-        if (!running) return
-        val fire = Cfg.point(this, Cfg.FIRE)
-        if (fire == null) {
-            stopLoop()
-            flash("مفيش مكان محدد")
-            return
-        }
-        val now = SystemClock.uptimeMillis()
-        if (now >= nextSwapAt) {
-            runSwap()
-            return
-        }
-        val interval = Cfg.intervalMs(this).toLong()
-        val strokes = ((nextSwapAt - now) / interval).toInt().coerceIn(1, TAPS_PER_BATCH)
-        val builder = GestureDescription.Builder()
-        for (i in 0 until strokes) {
-            builder.addStroke(tapStroke(fire[0], fire[1], i * interval, 20L))
-        }
-        send(builder.build()) { ok ->
-            if (!running) return@send
-            engine.postDelayed({ runBatch() }, if (ok) 0L else CANCEL_BACKOFF_MS)
-        }
-    }
-
-    private fun runSwap() {
-        val fire = Cfg.point(this, Cfg.FIRE)
+    /**
+     * Weapon 1 -> one shot -> weapon 2. One gesture, so the three taps keep
+     * their spacing even while the game is busy.
+     */
+    fun runCombo() {
         val a = Cfg.point(this, Cfg.SLOT_A)
         val b = Cfg.point(this, Cfg.SLOT_B)
-        if (fire == null || a == null || b == null) {
-            nextSwapAt = SystemClock.uptimeMillis() + Cfg.timeAMs(this)
-            engine.postDelayed({ runBatch() }, 40L)
+        val fire = Cfg.point(this, Cfg.FIRE)
+        if (a == null || b == null) {
+            flash("حدد مكان السلاحين 1 و 2 الأول")
             return
         }
-        val settle = Cfg.settleMs(this).toLong()
-        val gesture = GestureDescription.Builder()
-            .addStroke(tapStroke(b[0], b[1], 0L, 20L))
-            .addStroke(tapStroke(fire[0], fire[1], settle, 20L))
-            .addStroke(tapStroke(a[0], a[1], settle * 2, 20L))
-            .build()
-        send(gesture) {
-            if (!running) return@send
-            nextSwapAt = SystemClock.uptimeMillis() + Cfg.timeAMs(this)
-            engine.postDelayed({ runBatch() }, settle * 2 + 40L)
+        val gap = Cfg.swapDelayMs(this).toLong()
+        val builder = GestureDescription.Builder()
+        builder.addStroke(tapStroke(a[0], a[1], 0L, TAP_MS))
+        var at = gap
+        if (fire != null) {
+            builder.addStroke(tapStroke(fire[0], fire[1], at, TAP_MS))
+            at += gap
+        }
+        builder.addStroke(tapStroke(b[0], b[1], at, TAP_MS))
+        send(builder.build()) { ok ->
+            if (!ok) flash("الدوسة اتلغت")
         }
     }
+
+    fun isRunning(): Boolean = false
 }

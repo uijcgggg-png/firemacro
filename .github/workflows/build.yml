@@ -43,9 +43,9 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: FireMacro v1.0.1
+          tag_name: v1.1.0
+          name: FireMacro v1.1.0
           body: |
-            FireMacro - أداة نقر تلقائي على مكان تحدده، مع تبديل سلاح تلقائي.
+            FireMacro 1.1 - دوسة واحدة: السلاح الأول، طلقة واحدة، وبعدها تبديل للسلاح التاني.
             محتاجة صلاحية Accessibility عشان تبعت اللمسات.
           files: FireMacro.apk
