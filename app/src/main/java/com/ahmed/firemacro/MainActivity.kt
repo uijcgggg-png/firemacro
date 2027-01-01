@@ -36,7 +36,7 @@ class MainActivity : Activity() {
         })
 
         box.addView(TextView(this).apply {
-            text = "دوسة واحدة: يختار السلاح الأول، يضرب طلقة واحدة، ويبدّل للسلاح التاني على طول. مفيش رشاش مستمر. محتاج صلاحية Accessibility عشان يبعت الدوسات."
+            text = "كل دوسة على زرار التشغيل بتغيّر السلاح: مرة السلاح الأول، مرة السلاح التاني. مفيش ضرب تلقائي ومفيش تكرار. محتاج صلاحية Accessibility عشان يبعت الدوسات."
             textSize = 14f
             setPadding(0, dp(10), 0, dp(10))
         })
@@ -55,7 +55,7 @@ class MainActivity : Activity() {
         keyButton = button("") { askForKey() }
         box.addView(keyButton)
 
-        box.addView(label("مهلة التبديل: كام مللي ثانية بين دوسة السلاح والضربة (الافتراضي 220)"))
+        box.addView(label("أقل وقت بين دوسة ودوسة: بالمللي ثانية (الافتراضي 220)"))
         delayField = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
         }
@@ -85,9 +85,9 @@ class MainActivity : Activity() {
 
         box.addView(TextView(this).apply {
             text = "طريقة الاستخدام:\n" +
-                "1. افتح اللعبة، وحدد أماكن السلاحين والضربة من الشريط العايم (◎ و 1/2).\n" +
-                "2. دوس ▶ في الشريط أو زرار الكيبورد: يختار السلاح الأول، يضرب طلقة، يبدّل للتاني.\n" +
-                "3. عايز وقت أطول أو أقل بين الدوسات؟ غيّر مهلة التبديل من فوق.\n" +
+                "1. افتح اللعبة، وحدد أماكن السلاحين من الشريط العايم (1/2).\n" +
+                "2. دوس ⇄ في الشريط أو زرار الكيبورد: السلاح الأول، دوسة تانية: السلاح التاني، وهكذا.\n" +
+                "3. عايز الدوسات تبقى أسرع؟ قلّل أقل وقت بين دوسة ودوسة من فوق.\n" +
                 "4. الشريط بيتسحب من أي مكان فيه، فحركه بعيد عن أزرار اللعبة."
             textSize = 13f
             setPadding(0, dp(10), 0, dp(10))
@@ -169,7 +169,7 @@ class MainActivity : Activity() {
     private fun saveSettings() {
         val st = delayField.text.toString().toIntOrNull()
         if (st == null || st < 60) {
-            Toast.makeText(this, "مهلة التبديل أقل حاجة 60 مللي ثانية", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "أقل وقت بين دوسة ودوسة 60 مللي ثانية", Toast.LENGTH_SHORT).show()
             return
         }
         Cfg.prefs(this).edit().putInt("swap_delay_ms", st).apply()
@@ -184,7 +184,7 @@ class MainActivity : Activity() {
             "\nالسلاح الأول: " + describe(Cfg.SLOT_A) +
             "   السلاح التاني: " + describe(Cfg.SLOT_B) +
             "\nمكان الضربة: " + describe(Cfg.FIRE) +
-            "\nمهلة التبديل: " + Cfg.swapDelayMs(this) + " مللي ثانية   زرار التشغيل: " +
+            "\nأقل وقت بين دوسة ودوسة: " + Cfg.swapDelayMs(this) + " مللي ثانية   زرار التشغيل: " +
             Cfg.keyLabel(Cfg.triggerKey(this))
     }
 

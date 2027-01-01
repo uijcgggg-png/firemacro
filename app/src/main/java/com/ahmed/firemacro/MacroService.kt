@@ -10,6 +10,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -22,14 +23,13 @@ import android.widget.TextView
 import kotlin.math.abs
 
 /**
- * Accessibility service: a small floating pill, a spot picker, and a one-shot
- * combo. The combo taps weapon 1, fires one shot, then taps weapon 2, so the
- * reload never happens. No repeating fire.
+ * Accessibility service: a small floating pill, a spot picker, and one action.
+ * Every press of the trigger key (or the pill's play button) taps the next
+ * weapon slot, so weapon 1 and weapon 2 alternate. No automatic fire.
  *
- * The trigger is either the pill's play button or the hardware keyboard key set
- * in the app (default E). Android does not let an app send key presses to
- * another app without root, so the weapons are switched by tapping the two
- * weapon slots on the screen instead of sending the "1"/"2" keys.
+ * Android does not let an app send key presses to another app without root, so
+ * the weapons are switched by tapping the two weapon slots on the screen
+ * instead of sending the "1"/"2" keys.
  */
 class MacroService : AccessibilityService() {
 
@@ -59,6 +59,10 @@ class MacroService : AccessibilityService() {
     private var panelStartY = 0
     private var dragging = false
 
+    /** Next press picks weapon 1; after that weapon 2, then weapon 1 again. */
+    private var nextIsFirst = true
+    private var lastToggleAt = 0L
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -77,14 +81,14 @@ class MacroService : AccessibilityService() {
     override fun onInterrupt() {}
 
     /**
-     * Hardware keyboard: the trigger key runs the combo. Returning false lets
-     * the key reach the game as usual.
+     * Hardware keyboard: the trigger key switches the weapon. Returning false
+     * lets the key reach the game as usual.
      */
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
             event.keyCode == Cfg.triggerKey(this)
         ) {
-            runCombo()
+            toggleWeapon()
         }
         return false
     }
@@ -153,7 +157,7 @@ class MacroService : AccessibilityService() {
         stateDot = dot
 
         val toggle = TextView(this).apply {
-            text = "▶"
+            text = "⇄"
             setTextColor(Color.WHITE)
             textSize = 15f
             gravity = Gravity.CENTER
@@ -215,7 +219,7 @@ class MacroService : AccessibilityService() {
                         val toggleEnd = toggle.right.toFloat()
                         val targetEnd = targetGlyph?.right?.toFloat() ?: toggleEnd
                         when {
-                            x < toggleEnd -> runCombo()
+                            x < toggleEnd -> toggleWeapon()
                             x < targetEnd -> armCapture(Cfg.FIRE)
                             else -> armCapture(nextSlotToSet())
                         }
@@ -286,7 +290,7 @@ class MacroService : AccessibilityService() {
     }
 
     private fun updatePill() {
-        toggleLabel?.text = "▶"
+        toggleLabel?.text = "⇄"
         val dot = stateDot ?: return
         dot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -418,7 +422,7 @@ class MacroService : AccessibilityService() {
         markers.clear()
     }
 
-    // ---------- the combo ----------
+    // ---------- the switch ----------
 
     private fun tapStroke(x: Int, y: Int, startMs: Long, durMs: Long): GestureDescription.StrokeDescription {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
@@ -439,29 +443,26 @@ class MacroService : AccessibilityService() {
     }
 
     /**
-     * Weapon 1 -> one shot -> weapon 2. One gesture, so the three taps keep
-     * their spacing even while the game is busy.
+     * One press, one tap: weapon 1, then weapon 2, then weapon 1 again.
+     * Nothing is fired automatically.
      */
-    fun runCombo() {
-        val a = Cfg.point(this, Cfg.SLOT_A)
-        val b = Cfg.point(this, Cfg.SLOT_B)
-        val fire = Cfg.point(this, Cfg.FIRE)
-        if (a == null || b == null) {
+    fun toggleWeapon() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastToggleAt < Cfg.swapDelayMs(this)) return
+        lastToggleAt = now
+
+        val key = if (nextIsFirst) Cfg.SLOT_A else Cfg.SLOT_B
+        val p = Cfg.point(this, key)
+        if (p == null) {
             flash("حدد مكان السلاحين 1 و 2 الأول")
             return
         }
-        val gap = Cfg.swapDelayMs(this).toLong()
-        val builder = GestureDescription.Builder()
-        builder.addStroke(tapStroke(a[0], a[1], 0L, TAP_MS))
-        var at = gap
-        if (fire != null) {
-            builder.addStroke(tapStroke(fire[0], fire[1], at, TAP_MS))
-            at += gap
-        }
-        builder.addStroke(tapStroke(b[0], b[1], at, TAP_MS))
-        send(builder.build()) { ok ->
-            if (!ok) flash("الدوسة اتلغت")
-        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(tapStroke(p[0], p[1], 0L, TAP_MS))
+            .build()
+        send(gesture) { }
+        flash(if (nextIsFirst) "السلاح 1" else "السلاح 2")
+        nextIsFirst = !nextIsFirst
     }
 
     fun isRunning(): Boolean = false
